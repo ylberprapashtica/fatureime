@@ -1,0 +1,31 @@
+# Git submodules
+backend/
+frontend/
+
+# Docker
+*.log
+.docker/
+
+# IDE
+.idea/
+.vscode/
+.fleet/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.*
+!.env.example
+*.env
+!*.env.example
+.env.local
+.env.*.local
+env.prod.example
+
+

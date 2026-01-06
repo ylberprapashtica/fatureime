@@ -1,0 +1,674 @@
+================================================================================
+                    ACTA BACKEND - LUMEN STRUCTURE DOCUMENTATION
+================================================================================
+
+OVERVIEW
+--------
+This is a Lumen (Laravel micro-framework) backend API application that provides
+a multi-tenant system for managing companies, articles, invoices, users, and
+tenants. The application uses JWT authentication, role-based access control,
+and PostgreSQL database with UUID primary keys.
+
+Technology Stack:
+- Framework: Lumen 10.x (Laravel micro-framework)
+- PHP Version: 8.2+
+- Database: PostgreSQL (with uuid-ossp extension)
+- Authentication: JWT (tymon/jwt-auth)
+- PDF Generation: DomPDF
+- Containerization: Docker (development and production)
+
+================================================================================
+                            DIRECTORY STRUCTURE
+================================================================================
+
+backend/
+├── app/                          # Application core code
+│   ├── Console/                  # Artisan console commands
+│   │   └── Kernel.php           # Console kernel for scheduled tasks
+│   │
+│   ├── Exceptions/               # Exception handling
+│   │   └── Handler.php          # Global exception handler
+│   │
+│   ├── Http/                     # HTTP layer
+│   │   ├── Controllers/         # Request handlers (MVC Controllers)
+│   │   │   ├── ArticleController.php    # Article CRUD operations
+│   │   │   ├── AuthController.php       # Authentication (login/register)
+│   │   │   ├── CompanyController.php    # Company CRUD + logo upload
+│   │   │   ├── Controller.php           # Base controller class
+│   │   │   ├── InvoiceController.php    # Invoice CRUD + PDF generation
+│   │   │   ├── TenantController.php     # Tenant management (admin only)
+│   │   │   └── UserController.php       # User management (admin only)
+│   │   │
+│   │   └── Middleware/          # HTTP middleware
+│   │       ├── Authenticate.php         # JWT authentication middleware
+│   │       ├── CorsMiddleware.php       # CORS handling
+│   │       ├── RoleMiddleware.php       # Role-based access control
+│   │       └── TenantMiddleware.php     # Tenant isolation middleware
+│   │
+│   ├── Models/                   # Eloquent ORM models
+│   │   ├── Article.php          # Article model (products/services)
+│   │   ├── Company.php          # Company model (business entities)
+│   │   ├── Invoice.php          # Invoice model
+│   │   ├── InvoiceItem.php      # Invoice line items
+│   │   ├── Tenant.php           # Tenant model (multi-tenancy)
+│   │   └── User.php             # User model (with JWT support)
+│   │
+│   ├── Providers/                # Service providers
+│   │   ├── AppServiceProvider.php    # Application service provider
+│   │   └── AuthServiceProvider.php   # Authentication service provider
+│   │
+│   └── Services/                 # Business logic layer
+│       ├── ArticleService.php        # Article business logic
+│       ├── CompanyService.php        # Company business logic
+│       ├── FileUploadService.php     # File upload handling
+│       ├── InvoiceService.php        # Invoice business logic + PDF
+│       ├── TenantService.php        # Tenant business logic
+│       └── UserService.php          # User business logic
+│
+├── bootstrap/                    # Application bootstrap
+│   └── app.php                  # Application initialization & configuration
+│
+├── config/                       # Configuration files
+│   ├── cache.php                # Cache configuration
+│   ├── cors.php                 # CORS configuration
+│   ├── database.php             # Database configuration
+│   ├── filesystems.php          # File storage configuration
+│   ├── jwt.php                  # JWT authentication configuration
+│   └── view.php                 # View rendering configuration
+│
+├── database/                     # Database related files
+│   ├── migrations/              # Database migrations
+│   │   ├── 2024_01_01_000000_create_initial_schema.php
+│   │   ├── 2024_01_01_000001_add_company_to_article.php
+│   │   ├── 2024_01_01_000002_add_tenant_and_roles.php
+│   │   ├── 2024_01_01_000003_add_super_admin.php
+│   │   ├── 2024_01_01_000004_add_company_logo.php
+│   │   ├── 2024_01_01_000005_make_company_required_in_article.php
+│   │   └── 2024_01_01_000006_add_tenant_to_company.php
+│   │
+│   └── seeders/                 # Database seeders
+│       └── DatabaseSeeder.php   # Database seeding
+│
+├── public/                       # Public web root
+│   └── index.php                # Application entry point
+│
+├── resources/                    # Resource files
+│   └── views/                   # Blade templates
+│       └── invoices/
+│           └── base.blade.php   # Invoice PDF template
+│
+├── routes/                       # Route definitions
+│   └── web.php                  # All API routes
+│
+├── scripts/                      # Utility scripts
+│   └── reset-db.sh              # Database reset script
+│
+├── storage/                      # Storage directories
+│   ├── app/
+│   │   └── public/
+│   │       └── companies/       # Company logo uploads
+│   ├── framework/
+│   │   ├── cache/               # Framework cache
+│   │   └── views/               # Compiled views
+│   └── logs/                    # Application logs
+│
+├── uploads/                      # Legacy upload directory (symlinked)
+│   └── companies/               # Company logos
+│
+├── artisan                       # Artisan CLI tool
+├── composer.json                 # PHP dependencies
+├── composer.lock                 # Locked dependency versions
+├── Dockerfile                    # Production Docker image
+├── Dockerfile.dev                # Development Docker image
+├── docker-compose.dev.yml        # Development Docker Compose
+├── docker-compose.prod.yml       # Production Docker Compose
+├── nginx.conf.example            # Nginx configuration example
+├── php.ini                       # PHP configuration
+├── README.md                     # Project documentation
+└── DEBUGGING.md                  # Debugging guide
+
+================================================================================
+                            APPLICATION ARCHITECTURE
+================================================================================
+
+1. BOOTSTRAP (bootstrap/app.php)
+   ------------------------------
+   - Initializes Lumen application
+   - Loads environment variables
+   - Registers service providers (Cache, Auth, JWT, View, Filesystem)
+   - Configures middleware (CORS, Auth, Tenant, Role)
+   - Registers routes
+   - Sets up exception handling
+
+2. ROUTING (routes/web.php)
+   -------------------------
+   API Routes Structure:
+   
+   Root: /
+   - GET / - API information endpoint
+   
+   Auth Routes: /api/auth/*
+   - POST /api/auth/login - User login (public)
+   - POST /api/auth/register - User registration (admin only)
+   
+   Tenant Routes: /api/tenants/*
+   - GET /api/tenants/current - Get current tenant (user, admin, super_admin)
+   - GET /api/tenants - List all tenants (admin, super_admin)
+   - POST /api/tenants - Create tenant (admin, super_admin)
+   - GET /api/tenants/{id} - Get tenant (admin, super_admin)
+   - PATCH /api/tenants/{id} - Update tenant (admin, super_admin)
+   - DELETE /api/tenants/{id} - Delete tenant (admin, super_admin)
+   
+   User Routes: /api/users/*
+   - GET /api/users - List users (admin, tenant-scoped)
+   - POST /api/users - Create user (admin, tenant-scoped)
+   - GET /api/users/{id} - Get user (admin, tenant-scoped)
+   - PATCH /api/users/{id} - Update user (admin, tenant-scoped)
+   - DELETE /api/users/{id} - Delete user (admin, tenant-scoped)
+   
+   Company Routes: /api/companies/*
+   - GET /api/companies - List companies (user, tenant-scoped)
+   - POST /api/companies - Create company (user, tenant-scoped)
+   - GET /api/companies/{id} - Get company (user, tenant-scoped)
+   - PATCH /api/companies/{id} - Update company (user, tenant-scoped)
+   - DELETE /api/companies/{id} - Delete company (admin, tenant-scoped)
+   - POST /api/companies/{id}/logo - Upload logo (user, tenant-scoped)
+   - DELETE /api/companies/{id}/logo - Delete logo (user, tenant-scoped)
+   
+   Article Routes: /api/articles/*
+   - GET /api/articles - List articles (user, tenant-scoped)
+   - POST /api/articles - Create article (user, tenant-scoped)
+   - GET /api/articles/{id} - Get article (user, tenant-scoped)
+   - PATCH /api/articles/{id} - Update article (user, tenant-scoped)
+   - DELETE /api/articles/{id} - Delete article (user, tenant-scoped)
+   - GET /api/articles/company/{companyId} - Get articles by company
+   
+   Invoice Routes: /api/invoices/*
+   - GET /api/invoices - List invoices (user, tenant-scoped)
+   - POST /api/invoices - Create invoice (user, tenant-scoped)
+   - GET /api/invoices/{id} - Get invoice (user, tenant-scoped)
+   - GET /api/invoices/company/{companyId} - Get invoices by company
+   - GET /api/invoices/{id}/pdf - Download invoice PDF
+   
+   File Serving: /uploads/*
+   - GET /uploads/companies/{filename} - Serve company logos
+
+3. MIDDLEWARE LAYER
+   ----------------
+   Middleware Execution Order:
+   1. CorsMiddleware (global) - Handles CORS headers
+   2. Authenticate (route) - Validates JWT token
+   3. TenantMiddleware (route) - Enforces tenant isolation
+   4. RoleMiddleware (route) - Checks user roles
+   
+   Middleware Details:
+   
+   a) CorsMiddleware
+      - Adds CORS headers to all responses
+      - Allows cross-origin requests
+   
+   b) Authenticate
+      - Validates JWT token from Authorization header
+      - Sets authenticated user in request
+      - Returns 401 if token invalid/missing
+   
+   c) TenantMiddleware
+      - Enforces tenant isolation
+      - Super admins bypass tenant checks
+      - Validates user has tenant assigned
+      - Ensures users can only access their tenant's data
+   
+   d) RoleMiddleware
+      - Validates user has required role(s)
+      - Supports multiple roles (comma-separated)
+      - Returns 403 if insufficient permissions
+      - Roles: super_admin, admin, user
+
+4. CONTROLLER LAYER
+   ----------------
+   Controllers handle HTTP requests and delegate to services:
+   
+   - ArticleController: Article CRUD operations
+   - AuthController: Login and registration
+   - CompanyController: Company CRUD + logo management
+   - InvoiceController: Invoice CRUD + PDF generation
+   - TenantController: Tenant management (admin/super_admin)
+   - UserController: User management (admin only)
+
+5. SERVICE LAYER
+   --------------
+   Services contain business logic:
+   
+   - ArticleService: Article business rules
+   - CompanyService: Company business rules + logo handling
+   - FileUploadService: File upload validation and storage
+   - InvoiceService: Invoice creation, calculation, PDF generation
+   - TenantService: Tenant business rules
+   - UserService: User business rules
+
+6. MODEL LAYER
+   -----------
+   Eloquent ORM models with relationships:
+   
+   User Model:
+   - Belongs to Tenant
+   - Implements JWTSubject for authentication
+   - UUID primary key
+   - Roles: super_admin, admin, user
+   
+   Tenant Model:
+   - Has many Users
+   - Has many Companies
+   - UUID primary key
+   - Slug for URL-friendly identification
+   
+   Company Model:
+   - Belongs to Tenant
+   - Has many Articles
+   - Has many Invoices (as issuer/recipient)
+   - UUID primary key
+   - Supports logo upload
+   
+   Article Model:
+   - Belongs to Company
+   - Has many InvoiceItems
+   - Auto-incrementing integer ID
+   - Contains pricing and VAT information
+   
+   Invoice Model:
+   - Belongs to Company (issuer)
+   - Belongs to Company (recipient)
+   - Has many InvoiceItems
+   - Auto-incrementing integer ID
+   - Contains totals and dates
+   
+   InvoiceItem Model:
+   - Belongs to Invoice
+   - Belongs to Article (nullable)
+   - Auto-incrementing integer ID
+   - Contains quantity, pricing, VAT
+
+7. DATABASE SCHEMA
+   ---------------
+   Tables:
+   
+   users
+   - id (UUID, PK)
+   - email (string, unique)
+   - password (string, hashed)
+   - firstName (string)
+   - lastName (string)
+   - role (string: super_admin, admin, user)
+   - tenantId (UUID, FK -> tenants.id, nullable)
+   - createdAt (timestamp)
+   - updatedAt (timestamp)
+   
+   tenants
+   - id (UUID, PK)
+   - name (string)
+   - slug (string, unique)
+   - description (text, nullable)
+   - isActive (boolean)
+   - createdAt (timestamp)
+   - updatedAt (timestamp)
+   
+   company
+   - id (UUID, PK)
+   - businessName (string)
+   - tradeName (string, nullable)
+   - businessType (string)
+   - uniqueIdentificationNumber (string, unique)
+   - businessNumber (string, nullable, unique)
+   - fiscalNumber (string, nullable, unique)
+   - vatNumber (string, nullable)
+   - registrationDate (date)
+   - municipality (string)
+   - address (string)
+   - phoneNumber (string)
+   - email (string)
+   - bankAccount (string, nullable)
+   - logo (string, nullable) - filename only
+   - tenantId (UUID, FK -> tenants.id)
+   - createdAt (timestamp)
+   - updatedAt (timestamp)
+   
+   article
+   - id (integer, PK, auto-increment)
+   - name (string)
+   - unit (string)
+   - code (string)
+   - vatCode (integer)
+   - basePrice (decimal 10,2)
+   - companyId (UUID, FK -> company.id, required)
+   - createdAt (timestamp)
+   - updatedAt (timestamp)
+   
+   invoice
+   - id (integer, PK, auto-increment)
+   - invoiceNumber (string)
+   - issueDate (date)
+   - dueDate (date)
+   - issuerId (UUID, FK -> company.id)
+   - recipientId (UUID, FK -> company.id)
+   - totalAmount (decimal 10,2)
+   - totalVat (decimal 10,2)
+   - createdAt (timestamp)
+   - updatedAt (timestamp)
+   
+   invoice_item
+   - id (integer, PK, auto-increment)
+   - invoiceId (integer, FK -> invoice.id, cascade delete)
+   - articleId (integer, FK -> article.id, nullable, set null on delete)
+   - quantity (decimal 10,2)
+   - unitPrice (decimal 10,2)
+   - totalPrice (decimal 10,2) - calculated
+   - vatAmount (decimal 10,2) - calculated
+   
+   Extensions:
+   - uuid-ossp: PostgreSQL extension for UUID generation
+
+8. AUTHENTICATION & AUTHORIZATION
+   -------------------------------
+   Authentication:
+   - JWT (JSON Web Tokens) via tymon/jwt-auth
+   - Token in Authorization header: "Bearer {token}"
+   - Token contains: user ID, email, role, tenantId
+   - Token expiration configured in config/jwt.php
+   
+   Authorization:
+   - Role-based access control (RBAC)
+   - Three roles: super_admin, admin, user
+   - Super admin: Full access, no tenant restrictions
+   - Admin: Full access within tenant, can manage users
+   - User: Standard access within tenant
+   
+   Multi-tenancy:
+   - Data isolation by tenant
+   - Users belong to a tenant (except super_admin)
+   - Companies belong to a tenant
+   - Articles belong to companies (inherited tenant)
+   - Invoices must be between companies in same tenant
+
+9. FILE UPLOAD SYSTEM
+   ------------------
+   Company Logos:
+   - Storage: storage/app/public/companies/
+   - Public access: /uploads/companies/{filename}
+   - Supported formats: Images (validated by service)
+   - Filename: Hashed for uniqueness
+   - Route: POST /api/companies/{id}/logo
+
+10. PDF GENERATION
+    --------------
+    Invoice PDFs:
+    - Library: DomPDF
+    - Template: resources/views/invoices/base.blade.php
+    - Includes: Company logos, invoice details, line items
+    - Route: GET /api/invoices/{id}/pdf
+    - Response: PDF file download
+
+11. CONFIGURATION FILES
+    -------------------
+    config/cache.php:
+    - Cache driver configuration
+    - Used by JWT for token storage
+    
+    config/cors.php:
+    - CORS allowed origins, methods, headers
+    
+    config/database.php:
+    - PostgreSQL connection settings
+    - Connection pool configuration
+    
+    config/filesystems.php:
+    - File storage disk configuration
+    - Local and public disk settings
+    
+    config/jwt.php:
+    - JWT secret key
+    - Token expiration times
+    - Algorithm settings
+    
+    config/view.php:
+    - Blade template configuration
+    - View cache settings
+
+12. SERVICE PROVIDERS
+    -----------------
+    AppServiceProvider:
+    - Bootstraps storage directories
+    - Ensures required directories exist
+    
+    AuthServiceProvider:
+    - Configures authentication guards
+    - Sets up JWT authentication
+
+13. EXCEPTION HANDLING
+    ------------------
+    Handler.php:
+    - Global exception handler
+    - Formats API error responses
+    - Handles validation errors
+    - Logs exceptions
+
+14. DOCKER SETUP
+    ------------
+    Development:
+    - Dockerfile.dev: PHP 8.2 with development tools
+    - docker-compose.dev.yml: Development environment
+    - Includes: PHP-FPM, PostgreSQL, volumes for hot-reload
+    
+    Production:
+    - Dockerfile: Optimized PHP 8.2 image
+    - docker-compose.prod.yml: Production environment
+    - Includes: Nginx, PHP-FPM, PostgreSQL
+    - Optimized for performance
+
+================================================================================
+                            KEY FEATURES
+================================================================================
+
+1. Multi-Tenancy
+   - Complete data isolation between tenants
+   - Tenant-scoped queries for all resources
+   - Super admin can access all tenants
+
+2. Role-Based Access Control
+   - Three-tier role system
+   - Route-level role enforcement
+   - Flexible role combinations
+
+3. JWT Authentication
+   - Stateless authentication
+   - Token-based API access
+   - Secure token generation and validation
+
+4. Invoice Management
+   - Create invoices with line items
+   - Automatic total calculations
+   - PDF generation with company branding
+   - VAT calculations
+
+5. Company Management
+   - Full CRUD operations
+   - Logo upload support
+   - Business information tracking
+   - Unique identification validation
+
+6. Article Management
+   - Product/service catalog
+   - Company-specific articles
+   - Pricing and VAT information
+   - Reusable in invoices
+
+7. File Upload System
+   - Secure file storage
+   - Public file serving
+   - Hash-based filename generation
+
+8. API Design
+   - RESTful endpoints
+   - Consistent response format
+   - Pagination support
+   - Error handling
+
+================================================================================
+                            DEPENDENCIES
+================================================================================
+
+Production:
+- laravel/lumen-framework: ^10.0 - Core framework
+- tymon/jwt-auth: ^2.0 - JWT authentication
+- dompdf/dompdf: ^2.0 - PDF generation
+- vlucas/phpdotenv: ^5.5 - Environment variables
+- illuminate/database: ^10.0 - Database ORM
+- illuminate/events: ^10.0 - Event system
+- illuminate/pagination: ^10.0 - Pagination
+- illuminate/validation: ^10.0 - Validation
+- illuminate/filesystem: ^10.0 - File operations
+
+Development:
+- fakerphp/faker: ^1.23 - Test data generation
+- phpunit/phpunit: ^10.0 - Unit testing
+
+================================================================================
+                            API RESPONSE FORMAT
+================================================================================
+
+Success Response:
+{
+  "data": {...} or [...],
+  "meta": {...} (for paginated responses)
+}
+
+Error Response:
+{
+  "statusCode": 400|401|403|404|500,
+  "message": "Error description",
+  "errors": {...} (for validation errors)
+}
+
+Paginated Response:
+{
+  "items": [...],
+  "meta": {
+    "total": 100,
+    "page": 1,
+    "lastPage": 10,
+    "limit": 10
+  }
+}
+
+================================================================================
+                            ENVIRONMENT VARIABLES
+================================================================================
+
+Required:
+- APP_ENV: Environment (local, staging, production)
+- APP_DEBUG: Debug mode (true/false)
+- APP_URL: Application URL
+- DB_CONNECTION: Database driver (pgsql)
+- DB_HOST: Database host
+- DB_PORT: Database port (5432)
+- DB_DATABASE: Database name
+- DB_USERNAME: Database user
+- DB_PASSWORD: Database password
+- JWT_SECRET: JWT signing key
+- JWT_TTL: Token expiration time (minutes)
+
+Optional:
+- CACHE_DRIVER: Cache driver (file, redis, etc.)
+- FILESYSTEM_DISK: Storage disk (local, public)
+
+================================================================================
+                            DEVELOPMENT WORKFLOW
+================================================================================
+
+1. Setup:
+   - Install dependencies: composer install
+   - Copy .env.example to .env
+   - Configure database and JWT secret
+   - Run migrations: php artisan migrate
+   - Seed database: php artisan db:seed
+
+2. Development:
+   - Start Docker: docker-compose -f docker-compose.dev.yml up
+   - API available at: http://localhost:8000
+   - Hot-reload enabled for code changes
+
+3. Testing:
+   - Run tests: php artisan test or phpunit
+   - Check logs: storage/logs/lumen-{date}.log
+
+4. Production:
+   - Build: docker-compose -f docker-compose.prod.yml build
+   - Deploy: docker-compose -f docker-compose.prod.yml up -d
+   - Optimize: php artisan config:cache, route:cache
+
+================================================================================
+                            SECURITY CONSIDERATIONS
+================================================================================
+
+1. Authentication:
+   - JWT tokens with expiration
+   - Password hashing (bcrypt)
+   - Secure token storage
+
+2. Authorization:
+   - Role-based access control
+   - Tenant isolation
+   - Route-level protection
+
+3. Data Validation:
+   - Input validation on all endpoints
+   - SQL injection prevention (Eloquent ORM)
+   - XSS prevention (Blade templating)
+
+4. File Uploads:
+   - File type validation
+   - Secure file storage
+   - Filename sanitization
+
+5. CORS:
+   - Configured allowed origins
+   - Secure headers
+
+================================================================================
+                            MAINTENANCE & MONITORING
+================================================================================
+
+Logging:
+- Application logs: storage/logs/lumen-{date}.log
+- Error tracking in exception handler
+- Database query logging (development)
+
+Caching:
+- JWT token storage
+- View compilation
+- Configuration caching (production)
+
+Database:
+- Migration system for schema changes
+- Seeder for initial data
+- Reset script: scripts/reset-db.sh
+
+================================================================================
+                            FUTURE ENHANCEMENTS
+================================================================================
+
+Potential additions:
+- Email notifications
+- Invoice status workflow
+- Payment tracking
+- Reporting and analytics
+- Audit logging
+- API rate limiting
+- Webhook support
+- Multi-language support
+- Advanced search/filtering
+- Export functionality (CSV, Excel)
+
+================================================================================
+                            END OF DOCUMENTATION
+================================================================================
+
